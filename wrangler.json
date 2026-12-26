@@ -20,6 +20,11 @@
     "DAILY_TOKEN_LIMIT": "25000",
     "MAX_QUOTE_AGE_SECONDS": "300",
     "DAILY_STATS_HOUR": "21",
-    "TRADING_ENABLED": "false"
+    "TRADING_ENABLED": "false",
+    "DCA_ENABLED": "true",
+    "DCA_START_DATE": "2026-12-26",
+    "DCA_INTERVAL_DAYS": "14",
+    "DCA_FEE_RATE": "0.001",
+    "DCA_BUY_HOUR": "11"
   }
 }

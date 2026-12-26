@@ -5,6 +5,7 @@ import { queryDeepSeek } from "./deepseek";
 import { sendTelegramMessage, escapeMarkdown } from "./messaging";
 export { sendTelegramMessage, broadcastToTradingChannel } from "./messaging";
 import { flushTradeNotifications } from "./notifications";
+import { getDcaPortfolioSummary, formatDcaPortfolioCard, isDcaEnabled } from "./dca";
 import { 
   getTradingStats, 
   getOpenTrades,
@@ -182,9 +183,26 @@ export function extractAssetTicker(text: string): string | null {
 }
 
 export async function handleStatsCommand(chatId: number | string, env: Env) {
+  if (isDcaEnabled(env)) {
+    const summary = await getDcaPortfolioSummary(env);
+    await sendTelegramMessage(chatId, formatDcaPortfolioCard(summary), env);
+    return;
+  }
   const stats = await getTradingStats(env);
   const openTrades = await getOpenTrades(env);
   const text = formatTradingStatsCard(stats, openTrades);
+  await sendTelegramMessage(chatId, text, env);
+}
+
+export async function handleBestCommand(chatId: number | string, env: Env) {
+  const summary = await getDcaPortfolioSummary(env);
+  await sendTelegramMessage(chatId, formatDcaPortfolioCard(summary), env);
+}
+
+export async function handleArchiveStatsCommand(chatId: number | string, env: Env) {
+  const stats = await getTradingStats(env);
+  const openTrades = await getOpenTrades(env);
+  const text = `🗄️ *АРХИВ v1 (остановлена)*\n\n` + formatTradingStatsCard(stats, openTrades);
   await sendTelegramMessage(chatId, text, env);
 }
 
@@ -268,8 +286,12 @@ export async function routeWebhookUpdate(update: any, env: Env) {
 
   if (command === "/start") {
     await handleStartCommand(chatId, env);
+  } else if (command === "/best" || command === "/portfolio") {
+    await handleBestCommand(chatId, env);
   } else if (command === "/stats" || command === "/trader") {
     await handleStatsCommand(chatId, env);
+  } else if (command === "/v1stats" || command === "/archive") {
+    await handleArchiveStatsCommand(chatId, env);
   } else if (command === "/trades" || command === "/journal") {
     await handleTradesCommand(chatId, env);
   } else if (command === "/scan" || command === "/tradescan") {

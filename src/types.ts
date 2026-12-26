@@ -17,6 +17,69 @@ export interface Env {
   DAILY_STATS_HOUR?: string;
   DAILY_STATS_MINUTE?: string;
   TRADING_ENABLED?: string;
+  DCA_ENABLED?: string;
+  DCA_START_DATE?: string;
+  DCA_INTERVAL_DAYS?: string;
+  DCA_FEE_RATE?: string;
+  DCA_BUY_HOUR?: string;
+  DCA_BUY_MINUTE?: string;
+}
+
+export type DcaAsset = "BTC" | "ETH" | "SOL" | "TRX";
+
+export interface DcaLot {
+  id: number;
+  strategy: string;
+  cycle_date: string;
+  cycle_number: number;
+  asset: DcaAsset;
+  gross_usdc: number;
+  fee_rate: number;
+  fee_usdc: number;
+  net_usdc: number;
+  price_usdc: number;
+  quantity: number;
+  price_source: string;
+  executed_at: string;
+}
+
+export interface DcaQuote {
+  asset: DcaAsset;
+  price: number;
+  change24hPct?: number;
+  source: "bybit" | "yahoo";
+}
+
+export interface DcaAssetSummary {
+  asset: DcaAsset;
+  targetUsdc: number;
+  quantity: number;
+  grossInvested: number;
+  totalFees: number;
+  avgEntry: number;
+  currentPrice: number;
+  currentValue: number;
+  pnlUsdc: number;
+  pnlPct: number;
+  sharePct: number;
+  change24hPct?: number;
+  priceSource: "bybit" | "yahoo";
+}
+
+export interface DcaPortfolioSummary {
+  strategy: string;
+  feeRate: number;
+  cycleCount: number;
+  totalInvested: number;
+  totalFees: number;
+  totalValue: number;
+  netPnlUsdc: number;
+  netPnlPct: number;
+  dayChangeUsdc: number | null;
+  dayChangePct: number | null;
+  lastBuyDate: string | null;
+  nextBuyDate: string;
+  assets: DcaAssetSummary[];
 }
 
 export interface UserSettings {

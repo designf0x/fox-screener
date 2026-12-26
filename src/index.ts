@@ -3,6 +3,18 @@ import { sendTelegramMessage, broadcastToTradingChannel } from "./messaging";
 import { flushTradeNotifications } from "./notifications";
 import { handleScheduledDailyStats } from "./daily-stats";
 export { handleScheduledDailyStats } from "./daily-stats";
+import {
+  handleScheduledDca,
+  executeDcaCycle,
+  getDcaPortfolioSummary,
+  formatDcaPortfolioCard,
+  formatDcaBuyCard,
+  flushDcaReports,
+  isDcaEnabled,
+  BEST_ALLOCATION,
+  BEST_FEE_RATE_DEFAULT
+} from "./dca";
+export { handleScheduledDca } from "./dca";
 import { matchesSecret, processWebhook } from "./webhook";
 import { getMarketSummary } from "./yahoo";
 import { 
@@ -102,7 +114,7 @@ export default {
       if (!await matchesSecret(request.headers.get("Authorization"), `Bearer ${env.DIAGNOSTICS_TOKEN}`)) {
         return new Response("Unauthorized", { status: 401 });
       }
-      const mutating = ["/test/trader/scan", "/test/trader/check", "/test/trader/ping"].includes(url.pathname);
+      const mutating = ["/test/trader/scan", "/test/trader/check", "/test/trader/ping", "/test/best/buy", "/test/best/report"].includes(url.pathname);
       if (request.method !== (mutating ? "POST" : "GET")) return new Response("Method Not Allowed", { status: 405 });
     }
 
@@ -191,6 +203,52 @@ export default {
       }
     }
 
+    // Diagnostics: BEST DCA portfolio snapshot
+    if (request.method === "GET" && url.pathname === "/test/best/portfolio") {
+      try {
+        const summary = await getDcaPortfolioSummary(env);
+        const card = formatDcaPortfolioCard(summary);
+        return new Response(JSON.stringify({ summary, card }, null, 2), {
+          headers: { "Content-Type": "application/json" }
+        });
+      } catch (err: any) {
+        return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { "Content-Type": "application/json" } });
+      }
+    }
+
+    // Diagnostics: Execute due BEST DCA buy cycle (idempotent)
+    if (request.method === "POST" && url.pathname === "/test/best/buy") {
+      if (!isDcaEnabled(env)) {
+        return new Response(JSON.stringify({ success: false, message: "DCA is disabled." }, null, 2), {
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      try {
+        const result = await executeDcaCycle(env);
+        const feeRate = Number(env.DCA_FEE_RATE || String(BEST_FEE_RATE_DEFAULT));
+        const card = result.lots.length === BEST_ALLOCATION.length
+          ? formatDcaBuyCard(result.cycleNumber, result.cycleDate, result.lots, result.nextBuyDate, feeRate)
+          : null;
+        return new Response(JSON.stringify({ success: true, ...result, card }, null, 2), {
+          headers: { "Content-Type": "application/json" }
+        });
+      } catch (err: any) {
+        return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { "Content-Type": "application/json" } });
+      }
+    }
+
+    // Diagnostics: Flush pending BEST DCA reports
+    if (request.method === "POST" && url.pathname === "/test/best/report") {
+      try {
+        await flushDcaReports(env);
+        return new Response(JSON.stringify({ success: true }), {
+          headers: { "Content-Type": "application/json" }
+        });
+      } catch (err: any) {
+        return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { "Content-Type": "application/json" } });
+      }
+    }
+
     // Webhooks are exclusively POST requests
     if (request.method !== "POST") {
       return new Response("Method Not Allowed", { status: 405 });
@@ -213,6 +271,7 @@ export default {
         await handleScheduledTradingChecks(env);
         await handleScheduledTradingScans(env, scheduledAt);
         await handleScheduledDailyStats(env, scheduledAt);
+        await handleScheduledDca(env, scheduledAt);
       })()
     ]));
   }

@@ -20,9 +20,11 @@ A high-performance, serverless Telegram bot that delivers daily global market su
 - `/settime HH:MM` — Set your daily briefing delivery time (e.g., `/settime 09:30`).
 - `/settimezone <zone>` — Manually set your timezone (e.g., `/settimezone Europe/Kyiv`).
 - `/now` — Delivers a markets snapshot.
-- `/scan` or `/tradescan` — Runs a paper-trade scan within the chat's request and daily token limits.
-- `/stats` or `/trader` — Shows paper-trading performance.
-- `/trades` or `/journal` — Shows open positions and recent exits.
+- `/best` or `/portfolio` — Shows the live BEST biweekly DCA portfolio (BTC, ETH, SOL, TRX).
+- `/stats` or `/trader` — Shows the BEST portfolio when `DCA_ENABLED="true"`, or the v1 paper-trader stats otherwise.
+- `/v1stats` or `/archive` — Shows the archived v1 paper-trading results.
+- `/scan` or `/tradescan` — Runs a v1 paper-trade scan (paused when `TRADING_ENABLED="false"`).
+- `/trades` or `/journal` — Shows v1 open positions and recent exits.
 
 ---
 
