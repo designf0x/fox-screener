@@ -489,6 +489,14 @@ test('TRADING_ENABLED=false stops scheduled scans, checks, daily stats, and /sca
   await telegram.routeWebhookUpdate(f.update('/scan'), f.env);
   assert.equal(f.state.ai, 0);
   assert.ok(f.state.sent[0].text.includes('Торговля остановлена'));
+
+  // Explicitly queued reports still deliver once while trading is paused.
+  f.db.prepare("INSERT INTO daily_stats_reports (chat_id, report_date, message_text) VALUES ('@test_channel', 'closing-test', 'Closing post')").run();
+  await runScheduled(f, '2026-09-05T21:01:00Z');
+  assert.equal(f.state.sent.length, 2);
+  assert.equal(f.state.sent[1].chat_id, '@test_channel');
+  assert.equal(f.state.sent[1].text, 'Closing post');
+  assert.ok(f.db.prepare("SELECT delivered_at FROM daily_stats_reports WHERE report_date='closing-test'").get().delivered_at);
 });
 
 test('Manual trade closures render as manual exit instead of stop loss', async () => {

@@ -10,22 +10,24 @@ interface DailyStatsReport {
 }
 
 export async function handleScheduledDailyStats(env: Env, scheduledAt = new Date()): Promise<void> {
-  if (!env.TRADING_CHANNEL_ID || !isTradingEnabled(env)) return;
+  if (!env.TRADING_CHANNEL_ID) return;
   try {
-    const targetHour = Number(env.DAILY_STATS_HOUR || "21");
-    const targetMinute = Number(env.DAILY_STATS_MINUTE || "0");
-    const scheduledMinute = scheduledAt.getUTCHours() * 60 + scheduledAt.getUTCMinutes();
-    if (Number.isInteger(targetHour) && targetHour >= 0 && targetHour < 24 &&
-        Number.isInteger(targetMinute) && targetMinute >= 0 && targetMinute < 60 &&
-        scheduledMinute >= targetHour * 60 + targetMinute) {
-      // Catch up later the same day if the scheduled tick or initial D1 write failed.
-      // Save the intent before reading stats so generation failures remain retryable.
-      await env.DB.prepare(`
-        INSERT INTO daily_stats_reports (chat_id, report_date) VALUES (?, ?)
-        ON CONFLICT (chat_id, report_date) DO NOTHING
-      `).bind(env.TRADING_CHANNEL_ID, scheduledAt.toISOString().slice(0, 10)).run();
+    if (isTradingEnabled(env)) {
+      const targetHour = Number(env.DAILY_STATS_HOUR || "21");
+      const targetMinute = Number(env.DAILY_STATS_MINUTE || "0");
+      const scheduledMinute = scheduledAt.getUTCHours() * 60 + scheduledAt.getUTCMinutes();
+      if (Number.isInteger(targetHour) && targetHour >= 0 && targetHour < 24 &&
+          Number.isInteger(targetMinute) && targetMinute >= 0 && targetMinute < 60 &&
+          scheduledMinute >= targetHour * 60 + targetMinute) {
+        // Catch up later the same day if the scheduled tick or initial D1 write failed.
+        // Save the intent before reading stats so generation failures remain retryable.
+        await env.DB.prepare(`
+          INSERT INTO daily_stats_reports (chat_id, report_date) VALUES (?, ?)
+          ON CONFLICT (chat_id, report_date) DO NOTHING
+        `).bind(env.TRADING_CHANNEL_ID, scheduledAt.toISOString().slice(0, 10)).run();
+      }
     }
-    // Retry pending reports on every tick, including before today's scheduled time.
+    // Retry explicitly queued reports on every tick, even when trading is paused.
     await flushDailyStatsReports(env);
   } catch (error) {
     console.error("Error processing daily trading stats:", error);
