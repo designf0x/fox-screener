@@ -149,10 +149,10 @@ export async function getMarketSummary(watchlistStr: string, tzName: string, cha
       nowStr = formatter.format(new Date());
     }
 
-    // CTA with link to the Virtual Trader Telegram channel
+    // CTA with link to the BEST DCA Telegram channel
     const channelUrl = channelLink || (channelId?.startsWith("@") ? `https://t.me/${channelId.slice(1)}` : undefined);
     const validLink = channelUrl && /^https:\/\/t\.me\/[A-Za-z0-9_+/?=-]+$/.test(channelUrl);
-    const cta = validLink ? `\n\n🎯 *Сделки и сигналы ИИ-трейдера:* [Открыть канал](${channelUrl})` : "";
+    const cta = validLink ? `\n\n🦊 *BEST DCA портфель:* [Открыть канал](${channelUrl})` : "";
 
     return `📈 *Markets on ${nowStr}:*\n\n` + lines.join("\n").trim() + cta;
   } catch (error: any) {
