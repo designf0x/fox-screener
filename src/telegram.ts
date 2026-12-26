@@ -12,6 +12,7 @@ import {
   formatTradingStatsCard, 
   analyzeMarketAndDecide, 
   formatTradeOpenedCard,
+  isTradingEnabled,
   ASSET_NAMES
 } from "./trader";
 
@@ -209,7 +210,7 @@ export async function handleTradesCommand(chatId: number | string, env: Env) {
     text += "📜 *ПОСЛЕДНИЕ ЗАКРЫТЫЕ СДЕЛКИ:*\n";
     for (const t of recentClosed) {
       const name = ASSET_NAMES[t.symbol] || t.symbol;
-      const icon = t.status === "CLOSED_TP" ? "🎯" : "🛑";
+      const icon = t.status === "CLOSED_TP" ? "🎯" : t.status === "CLOSED_MANUAL" ? "⏹️" : "🛑";
       const sign = (t.pnl_percent || 0) >= 0 ? "+" : "";
       text += `${icon} *${name}* (${t.direction}): *${sign}${t.pnl_percent}%* (${sign}${t.r_multiple}R)\n  Выход: $${t.exit_price}\n`;
     }
@@ -219,6 +220,10 @@ export async function handleTradesCommand(chatId: number | string, env: Env) {
 }
 
 export async function handleManualScanCommand(chatId: number | string, env: Env, sourceKey?: string) {
+  if (!isTradingEnabled(env)) {
+    await sendTelegramMessage(chatId, "⏸️ *Торговля остановлена:* эксперимент v1 завершён. Готовится переход на новую стратегию.", env);
+    return;
+  }
   // A retry after the trade committed must reuse it, even if the quota is now exhausted.
   const previous = sourceKey ? await getTradeBySourceKey(env, sourceKey) : null;
   if (previous) {

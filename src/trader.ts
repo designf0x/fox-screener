@@ -14,6 +14,10 @@ export const ASSET_NAMES: Record<string, string> = {
   "^IXIC": "NASDAQ Composite"
 };
 
+export function isTradingEnabled(env: Env): boolean {
+  return env.TRADING_ENABLED !== "false";
+}
+
 export async function getTradeBySourceKey(env: Env, sourceKey: string): Promise<PaperTrade | null> {
   return env.DB.prepare("SELECT * FROM paper_trades WHERE source_key = ?").bind(sourceKey).first<PaperTrade>();
 }
@@ -23,6 +27,9 @@ export async function analyzeMarketAndDecide(env: Env, options: {
   sourceKey?: string;
   onTokenUsage?: (tokens: number) => Promise<void>;
 } = {}): Promise<{ trade: PaperTrade | null; rationale: string }> {
+  if (!isTradingEnabled(env)) {
+    return { trade: null, rationale: "⏸️ Торговля остановлена: эксперимент v1 завершён." };
+  }
   if (options.sourceKey) {
     const previous = await getTradeBySourceKey(env, options.sourceKey);
     if (previous) return { trade: previous, rationale: previous.setup_reasoning || "Previously opened trade." };
@@ -421,8 +428,11 @@ export function formatTradeOpenedCard(trade: PaperTrade): string {
 export function formatTradeClosedCard(event: ClosedTradeEvent): string {
   const { trade, exitPrice, reason, pnlPercent, rMultiple } = event;
   const assetName = ASSET_NAMES[trade.symbol] || trade.symbol;
-  const isWin = reason === "TP" || pnlPercent > 0;
-  const titleEmoji = isWin ? "🎯 *TAKE PROFIT ДОСТИГНУТ!* 💰" : "🛑 *STOP LOSS СРАБОТАЛ* ⚠️";
+  const titleEmoji = reason === "MANUAL"
+    ? "⏹️ *ПОЗИЦИЯ ЗАКРЫТА ВРУЧНУЮ*"
+    : reason === "TP" || pnlPercent > 0
+      ? "🎯 *TAKE PROFIT ДОСТИГНУТ!* 💰"
+      : "🛑 *STOP LOSS СРАБОТАЛ* ⚠️";
   const pnlSign = pnlPercent >= 0 ? "+" : "";
 
   return (

@@ -33,8 +33,9 @@ export async function flushTradeNotifications(env: Env): Promise<void> {
     `).bind(token, claimNow + 120, item.notification_id, claimNow, claimNow).first();
     if (!claimed) continue;
     try {
+      const reason = item.status === "CLOSED_TP" ? "TP" : item.status === "CLOSED_MANUAL" ? "MANUAL" : "SL";
       const text = item.event_type === "OPEN" ? formatTradeOpenedCard(item) : formatTradeClosedCard({
-        trade: item, exitPrice: item.exit_price!, reason: item.status === "CLOSED_TP" ? "TP" : "SL",
+        trade: item, exitPrice: item.exit_price!, reason,
         pnlPercent: item.pnl_percent!, rMultiple: item.r_multiple!
       });
       await sendTelegramMessage(env.TRADING_CHANNEL_ID, text, env);

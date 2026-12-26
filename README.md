@@ -37,6 +37,7 @@ A high-performance, serverless Telegram bot that delivers daily global market su
 - `src/webhook.ts` — Authenticated update processing and duplicate protection.
 - `src/messaging.ts` — Telegram delivery and Markdown fallback.
 - `src/notifications.ts` — Persistent trade notification retries.
+- `src/daily-stats.ts` — Durable daily stats reports with delivery claims and retries.
 
 ---
 
@@ -120,7 +121,7 @@ pnpm run deploy
 ```
 
 ### Upgrading an existing deployment
-Apply `0001_reliability.sql` through `wrangler d1 migrations apply` before deploying this code. The migration adds a nullable trade source key, update claims, and notification tables/triggers; existing trades and user settings remain intact. It does not rebroadcast historical trades or repair previously corrupted statistics. Existing duplicate positions are preserved and consume the open-position limit until they close.
+Apply all pending migrations through `wrangler d1 migrations apply screener_settings --remote` before deploying this code. `0001_reliability.sql` adds a nullable trade source key, update claims, and notification tables/triggers; `0002_daily_stats_reports.sql` adds the durable daily report queue. Existing trades and user settings remain intact. These migrations do not rebroadcast historical trades or repair previously corrupted statistics. Existing duplicate positions are preserved and consume the open-position limit until they close.
 
 Configure the new secrets and register the authenticated webhook before deploying. Wrangler records migration application, so subsequent `migrations apply` runs skip it. Do not execute the migration file manually a second time. See [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/).
 
@@ -131,7 +132,8 @@ Configure the new secrets and register the authenticated webhook before deployin
 - Trade changes enqueue notifications atomically. Pending notifications are retried each minute with backoff and in order per trade. If the channel is not configured, they remain pending. A lost Telegram response after successful acceptance can still cause a duplicate message on retry; the trade itself is not duplicated.
 - Duplicate Telegram update IDs are claimed in D1. Failed processing returns 503 for retry; crashed claims expire after ten minutes. A unique trade source key preserves an already committed scan across retries.
 - Manual scans charge the provider's reported token usage, including HOLD and rejected setups. The daily limit gates new requests; an already admitted request can cross the remaining token allowance. Trusted diagnostics and scheduled scans are separate administrative operations, outside per-chat quotas.
-- Daily trading stats are automatically published to the configured trading channel once every day at 21:00 UTC (configurable via `DAILY_STATS_HOUR`).
+- Daily trading stats are scheduled at 21:00 UTC (configurable via `DAILY_STATS_HOUR` and `DAILY_STATS_MINUTE`). D1 stores one report per channel and UTC date; concurrent or repeated cron invocations share a delivery claim. Later ticks catch up on a missed report during the same UTC day. The card and destination are saved before sending; pending reports retry with backoff, honoring Telegram's `retry_after`, even on subsequent days. Claims abandoned by a crashed Worker expire after two minutes. As with trade notifications, a lost Telegram response or a crash after acceptance can still produce a duplicate on retry. On the first deployment of this queue, an earlier send from the old code is not recorded and may be published again if deployed after the scheduled time.
+- Set `TRADING_ENABLED` to `"false"` in `wrangler.json` to pause automated scans, exit checks, manual `/scan` requests, and daily trading stats broadcasts while keeping market briefings (`/now` and scheduled summaries) active.
 
 ---
 

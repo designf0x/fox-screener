@@ -16,6 +16,7 @@ export interface Env {
   DAILY_TOKEN_LIMIT?: string;
   DAILY_STATS_HOUR?: string;
   DAILY_STATS_MINUTE?: string;
+  TRADING_ENABLED?: string;
 }
 
 export interface UserSettings {
@@ -61,7 +62,7 @@ export interface TradeDecision {
 export interface ClosedTradeEvent {
   trade: PaperTrade;
   exitPrice: number;
-  reason: "TP" | "SL";
+  reason: "TP" | "SL" | "MANUAL";
   pnlPercent: number;
   rMultiple: number;
 }

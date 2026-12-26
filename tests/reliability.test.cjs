@@ -27,8 +27,10 @@ function fixture() {
   const db = new DatabaseSync(':memory:');
   databases.push(db);
   db.exec(fs.readFileSync(path.join(__dirname, '../schema.sql'), 'utf8'));
-  const migration = path.join(__dirname, '../migrations/0001_reliability.sql');
-  if (fs.existsSync(migration)) db.exec(fs.readFileSync(migration, 'utf8'));
+  const migrations = path.join(__dirname, '../migrations');
+  for (const file of fs.readdirSync(migrations).filter(file => file.endsWith('.sql')).sort()) {
+    db.exec(fs.readFileSync(path.join(migrations, file), 'utf8'));
+  }
   const env = {
     BOT_TOKEN: 'test-token', DEEPSEEK_API_KEY: 'test-key',
     WEBHOOK_SECRET: 'test-webhook-secret', DIAGNOSTICS_TOKEN: 'test-admin-secret',
@@ -47,7 +49,7 @@ function fixture() {
     } }
   };
   const state = {
-    ai: 0, sent: [], telegramStatus: 200, parseError: false, prices: [100],
+    ai: 0, sent: [], telegramStatus: 200, telegramRetryAfter: 1, telegramError: null, parseError: false, prices: [100],
     quoteTime: Math.floor(Date.now() / 1000), marketOpen: true,
     decision: { action: 'OPEN_TRADE', symbol: 'BTC-USD', direction: 'LONG', stopLoss: 90, takeProfit: 120, reasoning: 'Test setup', strategyTag: 'Momentum' }
   };
@@ -67,10 +69,11 @@ function fixture() {
     if (url.includes('api.telegram.org')) {
       const payload = JSON.parse(init.body);
       state.sent.push(payload);
+      if (state.telegramError) throw state.telegramError;
       if (state.parseError && payload.parse_mode) {
         return Response.json({ ok: false, description: "Bad Request: can't parse entities" }, { status: 400 });
       }
-      return Response.json({ ok: state.telegramStatus === 200, description: 'Simulated error', parameters: { retry_after: 1 } }, { status: state.telegramStatus });
+      return Response.json({ ok: state.telegramStatus === 200, description: 'Simulated error', parameters: { retry_after: state.telegramRetryAfter } }, { status: state.telegramStatus });
     }
     throw new Error('Unexpected network request: ' + url);
   };
@@ -87,6 +90,22 @@ function fixture() {
     method, headers: authenticated ? { Authorization: 'Bearer ' + env.DIAGNOSTICS_TOKEN } : {}
   }), env, {});
   return { db, env, state, addTrade, update, webhook, diagnostic };
+}
+
+function setTime(iso) {
+  global.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [iso])); }
+    static now() { return RealDate.parse(iso); }
+  };
+}
+
+async function runScheduled(f, iso) {
+  setTime(iso);
+  const pending = [];
+  await index.default.scheduled({ scheduledTime: Date.now(), cron: '* * * * *' }, f.env, {
+    waitUntil(promise) { pending.push(promise); }
+  });
+  await Promise.all(pending);
 }
 
 test('HTTP authentication fails closed before any effects', async () => {
@@ -345,3 +364,141 @@ test('Daily trading stats broadcast publishes to channel at configured hour', as
   assert.ok(f.state.sent[0].text.includes('СТАТИСТИКА FOX VIRTUAL TRADER'));
 });
 
+test('Daily stats honor Telegram retry_after and retry the saved report on later cron ticks', async () => {
+  const f = fixture();
+  f.addTrade('BTC-USD', 'CLOSED_TP', 10);
+  f.state.telegramStatus = 429;
+  f.state.telegramRetryAfter = 120;
+  await runScheduled(f, '2026-09-05T21:00:00Z');
+  assert.equal(f.state.sent.length, 1);
+  const originalText = f.state.sent[0].text;
+  f.addTrade('ETH-USD', 'CLOSED_SL', -5);
+  f.state.telegramStatus = 200;
+  await runScheduled(f, '2026-09-05T21:01:00Z');
+  assert.equal(f.state.sent.length, 1);
+  await runScheduled(f, '2026-09-05T21:02:00Z');
+  assert.equal(f.state.sent.length, 2);
+  assert.equal(f.state.sent[1].text, originalText);
+  const row = f.db.prepare('SELECT * FROM daily_stats_reports').get();
+  assert.ok(row.delivered_at);
+  assert.equal(row.attempts, 2);
+  await runScheduled(f, '2026-09-05T21:03:00Z');
+  assert.equal(f.state.sent.length, 2);
+});
+
+for (const failure of ['server error', 'timeout']) {
+  test(`Daily stats retry a Telegram ${failure} even after midnight`, async () => {
+    const f = fixture();
+    f.env.DAILY_STATS_HOUR = '23';
+    f.env.DAILY_STATS_MINUTE = '59';
+    if (failure === 'server error') f.state.telegramStatus = 503;
+    else f.state.telegramError = new Error('Simulated timeout');
+    await runScheduled(f, '2026-09-05T23:59:00Z');
+    assert.equal(f.state.sent.length, 1);
+    f.state.telegramStatus = 200;
+    f.state.telegramError = null;
+    await runScheduled(f, '2026-09-06T00:01:00Z');
+    assert.equal(f.state.sent.length, 2);
+    const rows = f.db.prepare('SELECT * FROM daily_stats_reports').all();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].report_date, '2026-09-05');
+    assert.ok(rows[0].delivered_at);
+  });
+}
+
+test('Daily stats publish once per channel/date across concurrent and repeated cron invocations', async () => {
+  const f = fixture();
+  await Promise.all([
+    runScheduled(f, '2026-09-05T21:00:00Z'),
+    runScheduled(f, '2026-09-05T21:00:00Z')
+  ]);
+  assert.equal(f.state.sent.length, 1);
+  await runScheduled(f, '2026-09-05T21:00:00Z');
+  await runScheduled(f, '2026-09-05T22:00:00Z');
+  assert.equal(f.state.sent.length, 1);
+  f.env.TRADING_CHANNEL_ID = '@second_channel';
+  await runScheduled(f, '2026-09-05T21:00:00Z');
+  assert.equal(f.state.sent.length, 2);
+  assert.equal(f.state.sent[1].chat_id, '@second_channel');
+  await runScheduled(f, '2026-09-06T21:00:00Z');
+  assert.equal(f.state.sent.length, 3);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM daily_stats_reports').get().n, 3);
+});
+
+test('Daily stats recover from a D1 outage at the scheduled minute', async () => {
+  const f = fixture();
+  const prepare = f.env.DB.prepare;
+  f.env.DB.prepare = () => { throw new Error('Simulated D1 outage'); };
+  setTime('2026-09-05T21:00:00Z');
+  await index.handleScheduledDailyStats(f.env);
+  assert.equal(f.state.sent.length, 0);
+  f.env.DB.prepare = prepare;
+  await runScheduled(f, '2026-09-05T21:01:00Z');
+  assert.equal(f.state.sent.length, 1);
+  assert.ok(f.db.prepare('SELECT delivered_at FROM daily_stats_reports').get().delivered_at);
+});
+
+test('Daily stats keep a pending report when generating the card fails', async () => {
+  const f = fixture();
+  const prepare = f.env.DB.prepare;
+  f.env.DB.prepare = sql => {
+    if (sql.includes('paper_trades')) throw new Error('Simulated stats query failure');
+    return prepare(sql);
+  };
+  setTime('2026-09-05T21:00:00Z');
+  await index.handleScheduledDailyStats(f.env);
+  assert.equal(f.state.sent.length, 0);
+  const row = f.db.prepare('SELECT * FROM daily_stats_reports').get();
+  assert.equal(row.message_text, null);
+  assert.equal(row.delivered_at, null);
+  f.env.DB.prepare = prepare;
+  await runScheduled(f, '2026-09-05T21:01:00Z');
+  assert.equal(f.state.sent.length, 1);
+});
+
+test('Daily stats reclaim crashed work only after its lease expires', async () => {
+  const f = fixture();
+  const leaseUntil = RealDate.parse('2026-09-05T21:02:00Z') / 1000;
+  f.db.prepare(`INSERT INTO daily_stats_reports
+    (chat_id, report_date, message_text, lease_token, lease_until, attempts)
+    VALUES (?, ?, ?, 'crashed-worker', ?, 1)`)
+    .run('@test_channel', '2026-09-05', 'Saved report before crash', leaseUntil);
+  await runScheduled(f, '2026-09-05T21:01:00Z');
+  assert.equal(f.state.sent.length, 0);
+  await Promise.all([
+    runScheduled(f, '2026-09-05T21:02:00Z'),
+    runScheduled(f, '2026-09-05T21:02:00Z')
+  ]);
+  assert.equal(f.state.sent.length, 1);
+  assert.equal(f.state.sent[0].text, 'Saved report before crash');
+  assert.ok(f.db.prepare('SELECT delivered_at FROM daily_stats_reports').get().delivered_at);
+});
+
+test('TRADING_ENABLED=false stops scheduled scans, checks, daily stats, and /scan', async () => {
+  const f = fixture();
+  f.env.TRADING_ENABLED = 'false';
+  f.addTrade('BTC-USD');
+  f.state.prices = [121];
+  await runScheduled(f, '2026-09-05T08:00:00Z');
+  await runScheduled(f, '2026-09-05T21:00:00Z');
+  assert.equal(f.state.ai, 0);
+  assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM paper_trades WHERE status='OPEN'").get().n, 1);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM daily_stats_reports').get().n, 0);
+  assert.equal(f.state.sent.length, 0);
+
+  await telegram.routeWebhookUpdate(f.update('/scan'), f.env);
+  assert.equal(f.state.ai, 0);
+  assert.ok(f.state.sent[0].text.includes('Торговля остановлена'));
+});
+
+test('Manual trade closures render as manual exit instead of stop loss', async () => {
+  const f = fixture();
+  f.addTrade('BTC-USD');
+  f.db.exec("UPDATE trade_notifications SET delivered_at = 1 WHERE event_type = 'OPEN'");
+  f.db.exec("UPDATE paper_trades SET status='CLOSED_MANUAL', exit_price=105, pnl_percent=5, r_multiple=0.5, closed_at=CURRENT_TIMESTAMP");
+  const { flushTradeNotifications } = require('../src/notifications.ts');
+  await flushTradeNotifications(f.env);
+  assert.equal(f.state.sent.length, 1);
+  assert.ok(f.state.sent[0].text.includes('ЗАКРЫТА ВРУЧНУЮ'));
+  assert.ok(!f.state.sent[0].text.includes('STOP LOSS'));
+});

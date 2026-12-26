@@ -1,6 +1,8 @@
 import { Env } from "./types";
 import { sendTelegramMessage, broadcastToTradingChannel } from "./messaging";
 import { flushTradeNotifications } from "./notifications";
+import { handleScheduledDailyStats } from "./daily-stats";
+export { handleScheduledDailyStats } from "./daily-stats";
 import { matchesSecret, processWebhook } from "./webhook";
 import { getMarketSummary } from "./yahoo";
 import { 
@@ -9,7 +11,8 @@ import {
   getTradingStats, 
   getOpenTrades,
   formatTradeOpenedCard, 
-  formatTradingStatsCard 
+  formatTradingStatsCard,
+  isTradingEnabled
 } from "./trader";
 
 export async function handleScheduledBriefings(env: Env, now = new Date()) {
@@ -52,6 +55,7 @@ export async function handleScheduledBriefings(env: Env, now = new Date()) {
  * Checks all active open paper positions against real-time market prices for TP/SL triggers.
  */
 export async function handleScheduledTradingChecks(env: Env) {
+  if (!isTradingEnabled(env)) return;
   try {
     const closedEvents = await checkOpenPositions(env);
     for (const event of closedEvents) {
@@ -67,6 +71,7 @@ export async function handleScheduledTradingChecks(env: Env) {
  * 3x Daily Quantitative Scan (00:00 Asian Open, 08:00 London Open, 14:00 NY Open UTC).
  */
 export async function handleScheduledTradingScans(env: Env, now = new Date()) {
+  if (!isTradingEnabled(env)) return;
   const utcHour = now.getUTCHours();
   const utcMinute = now.getUTCMinutes();
 
@@ -84,30 +89,6 @@ export async function handleScheduledTradingScans(env: Env, now = new Date()) {
       }
     } catch (err) {
       console.error("Error during scheduled trading scan:", err);
-    }
-  }
-}
-
-/**
- * Daily Trading Stats Broadcast to the Trading Channel.
- * Triggered at the configured DAILY_STATS_HOUR (default 21:00 UTC).
- */
-export async function handleScheduledDailyStats(env: Env, now = new Date()) {
-  const utcHour = now.getUTCHours();
-  const utcMinute = now.getUTCMinutes();
-  const targetHour = Number(env.DAILY_STATS_HOUR || "21");
-  const targetMinute = Number(env.DAILY_STATS_MINUTE || "0");
-
-  if (utcHour === targetHour && utcMinute === targetMinute) {
-    if (!env.TRADING_CHANNEL_ID) return;
-    try {
-      console.log(`Publishing daily trading stats to channel at ${utcHour}:${utcMinute} UTC...`);
-      const stats = await getTradingStats(env);
-      const openTrades = await getOpenTrades(env);
-      const card = formatTradingStatsCard(stats, openTrades);
-      await broadcastToTradingChannel(card, env);
-    } catch (err) {
-      console.error("Error publishing daily trading stats:", err);
     }
   }
 }
@@ -159,6 +140,11 @@ export default {
 
     // Diagnostics: Paper Trader position check trigger
     if (request.method === "POST" && url.pathname === "/test/trader/check") {
+      if (!isTradingEnabled(env)) {
+        return new Response(JSON.stringify({ success: false, message: "Trading is paused." }, null, 2), {
+          headers: { "Content-Type": "application/json" }
+        });
+      }
       try {
         const closedEvents = await checkOpenPositions(env);
         await flushTradeNotifications(env);
