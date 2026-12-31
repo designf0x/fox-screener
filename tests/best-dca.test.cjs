@@ -171,12 +171,13 @@ test('BEST scheduler buys once on buy day, publishes daily report once, and skip
   await runScheduled(f, '2026-12-26T21:05:00Z');
   assert.equal(f.state.sent.length, 2);
   const dailyCard = f.state.sent[1].text;
-  assert.ok(dailyCard.includes('ПОРТФЕЛЬ BEST (DCA)'));
+  assert.ok(dailyCard.startsWith('🦊 *ПОРТФЕЛЬ BEST (DCA)*'));
   assert.ok(dailyCard.includes('⏰ *Изменение за 24ч:*'));
-  assert.ok(dailyCard.includes('🟠 *BTC:*'));
-  assert.ok(dailyCard.includes('🔵 *ETH:*'));
-  assert.ok(dailyCard.includes('🟣 *SOL:*'));
-  assert.ok(dailyCard.includes('🔴 *TRX:*'));
+  assert.ok(dailyCard.includes('*Активы:*\n*BTC:*'));
+  assert.ok(dailyCard.includes('*ETH:*'));
+  assert.ok(dailyCard.includes('*SOL:*'));
+  assert.ok(dailyCard.includes('*TRX:*'));
+  assert.ok(dailyCard.includes('🔻 PnL: -'));
   assert.ok(dailyCard.includes('Easy Earn: off'));
   assert.ok(!dailyCard.includes('Ср. вход:'));
   assert.ok(!dailyCard.includes('Следующая покупка'));

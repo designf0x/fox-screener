@@ -7,11 +7,11 @@ export const BEST_START_DATE_DEFAULT = "2026-12-26";
 export const BEST_INTERVAL_DAYS_DEFAULT = 14;
 export const BEST_FEE_RATE_DEFAULT = 0.001; // Bybit VIP 0 spot taker/maker fee (0.10%)
 
-export const BEST_ALLOCATION: ReadonlyArray<{ asset: DcaAsset; usdc: number; name: string; emoji: string; decimals: number; priceDecimals: number }> = [
-  { asset: "BTC", usdc: 40, name: "Bitcoin", emoji: "🟠", decimals: 8, priceDecimals: 2 },
-  { asset: "ETH", usdc: 40, name: "Ethereum", emoji: "🔵", decimals: 6, priceDecimals: 2 },
-  { asset: "SOL", usdc: 35, name: "Solana", emoji: "🟣", decimals: 4, priceDecimals: 2 },
-  { asset: "TRX", usdc: 35, name: "Tron", emoji: "🔴", decimals: 2, priceDecimals: 4 }
+export const BEST_ALLOCATION: ReadonlyArray<{ asset: DcaAsset; usdc: number; name: string; decimals: number; priceDecimals: number }> = [
+  { asset: "BTC", usdc: 40, name: "Bitcoin", decimals: 8, priceDecimals: 2 },
+  { asset: "ETH", usdc: 40, name: "Ethereum", decimals: 6, priceDecimals: 2 },
+  { asset: "SOL", usdc: 35, name: "Solana", decimals: 4, priceDecimals: 2 },
+  { asset: "TRX", usdc: 35, name: "Tron", decimals: 2, priceDecimals: 4 }
 ];
 
 export const BEST_CYCLE_TOTAL_USDC = BEST_ALLOCATION.reduce((sum, item) => sum + item.usdc, 0);
@@ -394,12 +394,12 @@ export function formatDcaPortfolioCard(summary: DcaPortfolioSummary): string {
     ? `⏰ *Изменение за 24ч:* ${fmtSignedPct(summary.dayChangePct)} / ${fmtSignedUsdc(summary.dayChangeUsdc)}\n`
     : "";
 
-  const indent = "\u00A0\u00A0\u00A0\u00A0";
   const assetLines = summary.assets.map(item => {
     const meta = BEST_ALLOCATION.find(a => a.asset === item.asset)!;
+    const itemPnlEmoji = item.pnlUsdc >= 0 ? "❇️" : "🔻";
     return (
-      `${meta.emoji} *${item.asset}:* \`${item.quantity.toFixed(meta.decimals)}\` ≈ *$${fmtUsdc(item.currentValue)}*\n` +
-      `${indent}PnL: ${fmtSignedUsdc(item.pnlUsdc)} (${fmtSignedPct(item.pnlPct)})`
+      `*${item.asset}:* \`${item.quantity.toFixed(meta.decimals)}\` ≈ *$${fmtUsdc(item.currentValue)}*\n` +
+      `${itemPnlEmoji} PnL: ${fmtSignedUsdc(item.pnlUsdc)} (${fmtSignedPct(item.pnlPct)})`
     );
   });
 
@@ -407,14 +407,14 @@ export function formatDcaPortfolioCard(summary: DcaPortfolioSummary): string {
   const sourceNote = usedFallback ? "Bybit/Yahoo Spot" : "Bybit Spot";
 
   return (
-    `📊 *ПОРТФЕЛЬ BEST (DCA)* 🦊\n` +
+    `🦊 *ПОРТФЕЛЬ BEST (DCA)*\n` +
     `_Bitcoin · Ethereum · Solana · Tron_\n\n` +
     `💰 *Стоимость:* *$${fmtUsdc(summary.totalValue)}*\n` +
     `💵 *Вложено:* $${fmtUsdc(summary.totalInvested)} (${cycleWord})\n` +
     dayLine +
     `${pnlEmoji} *PnL после комиссий:* *${fmtSignedUsdc(summary.netPnlUsdc)} (${fmtSignedPct(summary.netPnlPct)})*\n` +
     `💸 *Комиссии Bybit:* $${fmtUsdc(summary.totalFees)}\n\n` +
-    `📦 *Активы:*\n${assetLines.join("\n")}\n\n` +
+    `*Активы:*\n${assetLines.join("\n")}\n\n` +
     `_${sourceNote} · Easy Earn: off_`
   );
 }
